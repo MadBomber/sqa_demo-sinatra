@@ -16,31 +16,23 @@ module SqaDemo
           value.to_s.reverse.gsub(/(\d{3})(?=\d)/, '\\1,').reverse
         end
 
+        # Formatter for each comparison value type; unknown types fall back to #to_s
+        COMPARE_FORMATS = {
+          currency: ->(value) { sprintf('$%.2f', value) },
+          currency_billions: ->(value) { sprintf('$%.2fB', value / 1_000_000_000.0) },
+          percent: ->(value) { sprintf('%.2f%%', value) },
+          percent_sign: ->(value) { "#{'+' if value >= 0}#{sprintf('%.2f', value)}%" },
+          percent_from_decimal: ->(value) { sprintf('%.1f%%', value * 100) },
+          decimal_2: ->(value) { sprintf('%.2f', value) },
+          decimal_3: ->(value) { sprintf('%.3f', value) },
+          number: ->(value) { value.to_s.reverse.gsub(/(\d{3})(?=\d)/, '\\1,').reverse }
+        }.freeze
+
         # Format comparison value based on type
         def format_compare_value(value, format_type)
           return '-' if value.nil?
 
-          case format_type
-          when :currency
-            sprintf('$%.2f', value)
-          when :currency_billions
-            sprintf('$%.2fB', value / 1_000_000_000.0)
-          when :percent
-            sprintf('%.2f%%', value)
-          when :percent_sign
-            prefix = value >= 0 ? '+' : ''
-            "#{prefix}#{sprintf('%.2f', value)}%"
-          when :percent_from_decimal
-            sprintf('%.1f%%', value * 100)
-          when :decimal_2
-            sprintf('%.2f', value)
-          when :decimal_3
-            sprintf('%.3f', value)
-          when :number
-            value.to_s.reverse.gsub(/(\d{3})(?=\d)/, '\\1,').reverse
-          else
-            value.to_s
-          end
+          COMPARE_FORMATS.fetch(format_type, :to_s.to_proc).call(value)
         end
 
         # Find best/worst tickers for a given metric

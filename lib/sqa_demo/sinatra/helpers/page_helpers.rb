@@ -1,9 +1,13 @@
 # frozen_string_literal: true
 
+require_relative '../support/company_stats'
+
 module SqaDemo
   module Sinatra
     module Helpers
       module PageHelpers
+        MAX_COMPARE_TICKERS = 5
+
         # GET /dashboard/:ticker
         def dashboard_page_response(ticker_param)
           assign_stock_ivars(load_stock(ticker_param))
@@ -34,17 +38,10 @@ module SqaDemo
 
         # GET /compare - stock comparison page (compare multiple tickers)
         def compare_page_response(tickers_param)
-          @tickers = parse_compare_tickers(tickers_param)
-
-          if @tickers.empty?
-            @error = "No tickers provided. Enter up to 5 tickers separated by spaces."
-            return erb :error
-          end
-
-          if too_many_compare_tickers?(tickers_param)
-            @error = "Maximum of 5 tickers allowed for comparison. Please reduce your selection."
-            return erb :error
-          end
+          tickers = parse_compare_tickers(tickers_param)
+          @tickers = tickers.first(MAX_COMPARE_TICKERS)
+          @error = compare_tickers_error(tickers)
+          return erb :error if @error
 
           @stocks_data, @errors = fetch_comparison_data_for(@tickers)
 
@@ -53,11 +50,7 @@ module SqaDemo
 
         # GET /company/:ticker
         def company_page_response(ticker_param)
-          data = load_stock_with_overview(ticker_param)
-          assign_stock_ivars(data)
-          @overview = data[:overview]
-          @exchange = data[:exchange]
-
+          assign_company_ivars(load_stock_with_overview(ticker_param))
           assign_company_stats(extract_ohlcv(@stock))
 
           erb :company
@@ -75,60 +68,52 @@ module SqaDemo
           @company_name = data[:company_name]
         end
 
+        # Assign the stock ivars plus the @overview/@exchange ivars used by the company template
+        def assign_company_ivars(data)
+          assign_stock_ivars(data)
+          @overview = data[:overview]
+          @exchange = data[:exchange]
+        end
+
         # Assign the common @error ivar used by the error template
         def assign_load_error(ticker_param, error)
           @error = "Failed to load data for #{ticker_param.upcase}: #{error.message}"
         end
 
-        # Parse and normalize the raw tickers query param into a deduped, capped list
+        # Parse and normalize the raw tickers query param into a deduped list of upcased tickers
         def parse_compare_tickers(tickers_param)
-          (tickers_param || '').split(/\s+/).map(&:upcase).uniq.first(5)
+          tickers_param.split(/\s+/).map(&:upcase).uniq
         end
 
-        # True when the caller supplied more than 5 distinct tickers
-        def too_many_compare_tickers?(tickers_param)
-          (tickers_param || '').split(/\s+/).map(&:upcase).uniq.length > 5
+        # The error message for an unusable ticker list, or nil when it can be compared
+        def compare_tickers_error(tickers)
+          return "No tickers provided. Enter up to 5 tickers separated by spaces." if tickers.empty?
+
+          return if tickers.length <= MAX_COMPARE_TICKERS
+
+          "Maximum of 5 tickers allowed for comparison. Please reduce your selection."
         end
 
         # Fetch comparison data for each ticker in parallel, splitting successes from errors
         def fetch_comparison_data_for(tickers)
-          threads = tickers.map do |ticker|
-            Thread.new(ticker) do |t|
-              fetch_comparison_data(t)
-            end
-          end
+          split_comparison_results(tickers.map { |ticker| comparison_thread(ticker) }.map(&:value))
+        end
 
-          stocks_data = {}
-          errors = {}
+        # Split [ticker, data] pairs into { ticker => data } successes and { ticker => message } errors
+        def split_comparison_results(results)
+          successes, failures = results.partition { |_ticker, data| !data[:error] }
 
-          threads.each do |thread|
-            ticker, data = thread.value
-            if data[:error]
-              errors[ticker] = data[:error]
-            else
-              stocks_data[ticker] = data
-            end
-          end
+          [successes.to_h, failures.to_h { |ticker, data| [ticker, data[:error]] }]
+        end
 
-          [stocks_data, errors]
+        # A thread that fetches the comparison data for one ticker
+        def comparison_thread(ticker)
+          Thread.new(ticker) { |symbol| fetch_comparison_data(symbol) }
         end
 
         # Assign the @data_start_date..@ytd_return ivars used by the company template
         def assign_company_stats(ohlcv)
-          prices = ohlcv[:closes]
-          volumes = ohlcv[:volumes]
-          dates = ohlcv[:dates]
-
-          @data_start_date = dates.first
-          @data_end_date = dates.last
-          @total_trading_days = dates.length
-          @current_price = prices.last
-          @all_time_high = prices.max
-          @all_time_low = prices.min
-          @avg_volume = (volumes.sum.to_f / volumes.length).round
-          @max_volume = volumes.max
-          @price_range = @all_time_high - @all_time_low
-          @ytd_return = calculate_ytd_return(dates, prices)
+          CompanyStats.from_ohlcv(ohlcv).to_h.each { |name, value| instance_variable_set(:"@#{name}", value) }
         end
       end
     end

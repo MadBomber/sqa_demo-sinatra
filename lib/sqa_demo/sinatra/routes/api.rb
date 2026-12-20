@@ -1,40 +1,40 @@
 # frozen_string_literal: true
 
-require 'date'
-
 module SqaDemo
   module Sinatra
     module Routes
       module Api
-        def self.registered(app)
+        # One JSON endpoint: the helper it calls and the request params passed to it,
+        # in order, each with the default used when the request omits it
+        JsonRoute = Data.define(:verb, :path, :handler, :param_defaults) do
+          # The helper's arguments, read from the request params
+          def arguments(params)
+            param_defaults.map { |key, default| params.fetch(key, default) }
+          end
+        end
+
+        ROUTES = [
           # Get stock data
-          app.get '/api/stock/:ticker' do
-            content_type :json
-            api_stock_response(params[:ticker], params[:period])
-          end
-
+          JsonRoute.new(:get, '/api/stock/:ticker', :api_stock_response, { ticker: nil, period: 'all' }),
           # Get technical indicators
-          app.get '/api/indicators/:ticker' do
-            content_type :json
-            api_indicators_response(params[:ticker], params[:period])
-          end
-
+          JsonRoute.new(:get, '/api/indicators/:ticker', :api_indicators_response, { ticker: nil, period: 'all' }),
           # Run backtest
-          app.post '/api/backtest/:ticker' do
-            content_type :json
-            api_backtest_response(params[:ticker], params[:strategy])
-          end
-
+          JsonRoute.new(:post, '/api/backtest/:ticker', :api_backtest_response, { ticker: nil, strategy: 'RSI' }),
           # Run market analysis
-          app.get '/api/analyze/:ticker' do
-            content_type :json
-            api_analyze_response(params[:ticker])
-          end
-
+          JsonRoute.new(:get, '/api/analyze/:ticker', :api_analyze_response, { ticker: nil }),
           # Compare strategies
-          app.post '/api/compare/:ticker' do
+          JsonRoute.new(:post, '/api/compare/:ticker', :api_compare_response, { ticker: nil })
+        ].freeze
+
+        def self.registered(app)
+          ROUTES.each { |route| register_route(app, route) }
+        end
+
+        # Define one JSON endpoint on +app+
+        def self.register_route(app, route)
+          app.public_send(route.verb, route.path) do
             content_type :json
-            api_compare_response(params[:ticker])
+            send(route.handler, *route.arguments(params))
           end
         end
       end

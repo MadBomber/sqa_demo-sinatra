@@ -135,7 +135,7 @@ bundle exec rackup
 bundle exec rerun 'rackup'
 
 # Run tests
-bundle exec rake test
+asgard test
 ```
 
 ## Technology Stack
@@ -144,7 +144,6 @@ bundle exec rake test
 - **Sinatra** - Lightweight Ruby web framework
 - **SQA Library** - Stock analysis and backtesting
 - **TA-Lib** - Technical analysis indicators (via sqa-tai gem)
-- **Polars** - High-performance DataFrame operations
 - **Redis** - KBS blackboard persistence
 
 ### Frontend
@@ -182,7 +181,7 @@ sqa_demo-sinatra/
 ├── test/                        # Minitest tests
 ├── config.ru                    # Rack config
 ├── Gemfile
-├── Rakefile
+├── .loki                        # asgard tasks
 └── sqa_demo-sinatra.gemspec
 ```
 
